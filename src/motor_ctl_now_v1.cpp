@@ -14,6 +14,7 @@ int value2 = 2;
 byte memval1;
 byte memval2;
 int mydevice_id = 0;
+int sender_id = 1791;
 
 const int ot_sensor = D1;
 const int ut_sensor = D2;
@@ -101,30 +102,34 @@ void OnDataRecv(uint8_t *mac, uint8_t *incomingData, uint8_t len)
   Serial.print(", timeout=");
   Serial.println(rxPacket.timeout);
 
-  if (rxPacket.sensor_state == 1)
+  if (rxPacket.node_id == 1701)
   {
-    if(digitalRead(buzzer) == 1 ){
-      digitalWrite(buzzer, LOW);
-      motor_status = 0;
-      Serial.println("Tank Full..! Motor Stopped..!");
-      motor_delay = 0;
-    }
-  }
-  else if (rxPacket.sensor_state == 0)
-  { 
-    if(digitalRead(buzzer) == 0 ){
-      digitalWrite(buzzer, HIGH);
-      motor_status = 1;
-      Serial.println("Tank Empty..! Motor Started..! ");
+    Serial.println("Received from Node 1701");
+    if (rxPacket.sensor_state == 1)
+    {
+      if(digitalRead(buzzer) == 1 ){
+        digitalWrite(buzzer, LOW);
+        motor_status = 0;
+        Serial.println("Tank Full..! Motor Stopped..!");
+        motor_delay = 0;
       }
-  }
-  else if (rxPacket.sensor_state == 2)
-  {
-     Serial.println("Water Level is Middle..!");
-  }
-  else if (rxPacket.sensor_state == 3)
-  {
-     Serial.println("Unknown or Invalid..!");
+    }
+    else if (rxPacket.sensor_state == 0)
+    { 
+      if(digitalRead(buzzer) == 0 ){
+        digitalWrite(buzzer, HIGH);
+        motor_status = 1;
+        Serial.println("Tank Empty..! Motor Started..! ");
+        }
+    }
+    else if (rxPacket.sensor_state == 2)
+    {
+      Serial.println("Water Level is Middle..!");
+    }
+    else if (rxPacket.sensor_state == 3)
+    {
+      Serial.println("Unknown or Invalid..!");
+    }
   }
 }
 

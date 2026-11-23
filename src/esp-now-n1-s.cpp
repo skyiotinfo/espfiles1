@@ -4,7 +4,7 @@ extern "C" {
 #include <espnow.h>
 }
  
-int mydevice_id = 1;
+int mydevice_id = 1701;
 #define VPIN LED_BUILTIN
 #define hsen D1
 #define lsen D2
@@ -63,7 +63,7 @@ void sensor_read(){
     else if(digitalRead(hsen)==1 && digitalRead(lsen)==1){
         Serial.println("22 - Middle Water Level Detected");
         temp_count3=temp_count3+1;
-        if(temp_count3>=3){
+        if(temp_count3>=2){
             water_state=2; //middle
             myPacket.sensor_state=2;
             temp_count1=0;

@@ -5,8 +5,8 @@
 #define ss 15
 #define rst 16
 #define dio0 2
-#define networkid "1023"
-#define deviceid "02"
+#define networkid "1022"
+#define deviceid "01"
  
 int counter = 10;
 const int hsen = D1;
@@ -37,15 +37,15 @@ void setup()
   while (!Serial);
   Serial.println("LoRa Sender");
   LoRa.setPins(ss, rst, dio0);    //setup LoRa transceiver module
-  LoRa.setSyncWord(0xA2);
-  LoRa.setTxPower(20);
-  LoRa.setSpreadingFactor(12);
-  LoRa.setSignalBandwidth(20.8E3);
   while (!LoRa.begin(433920000))     //433E6 - Asia, 866E6 - Europe, 915E6 - North America
   {
     Serial.println(".");
     delay(500);
   }
+  LoRa.setSyncWord(0xA2);
+  LoRa.setTxPower(20);
+  LoRa.setSpreadingFactor(12);
+  LoRa.setSignalBandwidth(20.8E3);
   Serial.println("LoRa Initializing OK!");
 }
 
@@ -76,6 +76,8 @@ void sensor_read(){
         hstate=1;
         lstate=1;
         temp_count1=0;
+        temp_count2=0;
+        temp_count3=0;
     }
   }
   else if(digitalRead(hsen)==1 && digitalRead(lsen)==0){
@@ -85,6 +87,8 @@ void sensor_read(){
         hstate=0;
         lstate=0;
         temp_count2=0;
+        temp_count1=0;
+        temp_count3=0;
     }
   }
   else if(digitalRead(hsen)==1 && digitalRead(lsen)==1){
@@ -93,6 +97,8 @@ void sensor_read(){
         water_state=2; //middle
         hstate=2;
         lstate=2;
+        temp_count1=0;
+        temp_count2=0;
         temp_count3=0;
     }
   }
