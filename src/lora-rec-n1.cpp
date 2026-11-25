@@ -31,7 +31,7 @@ int timeout_val=70;
 LiquidCrystal_I2C lcd(0x27,16,2);  // set the LCD address to 0x27 for a 16 chars and 2 line display
 
 void setup() {
-  Serial.begin(9600); // Starts the serial communication
+  Serial.begin(115200); // Starts the serial communication
   Wire.begin(2,0);
   lcd.init();
   lcd.setCursor(0,0);

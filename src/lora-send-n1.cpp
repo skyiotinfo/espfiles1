@@ -11,8 +11,9 @@
 int counter = 10;
 const int hsen = D1;
 const int lsen = D2;
-const int hpin = D9 ;
+const int hpin = D9;
 const int sled = LED_BUILTIN;
+
 int value = 11;
 int water_state=0; //0:low, 1:high, 2:middle
 int hstate=2;
