@@ -1,12 +1,26 @@
 #include <LoRa.h>
 #include <SPI.h>
-//#include <ESP8266WiFi.h>
+#include <stdio.h>
 
 #define ss 15
 #define rst 16
 #define dio0 2
 #define networkid "1022"
 #define deviceid "01"
+
+// Long-range 433 MHz radio parameters (must match across nodes)
+static const long LORA_FREQ = 433E6;
+//static const long LORA_FREQ = 433920000;
+static const int  LORA_SF   = 11;     // Spreading factor 7..12 (higher = longer range, slower airtime)
+static const long LORA_BW   = 125E3;  // 125 kHz bandwidth improves receiver sensitivity
+static const int  LORA_CR   = 8;      // Coding rate denominator 5..8 (4/8 error correction)
+static const int  LORA_TX_PWR = 20;   // dBm (check local 433 MHz EIRP limits)
+static const uint8_t LORA_SYNC = 0x12;
+
+// 10-digit message format: [2-digit Node ID][8-digit counter] = 10 digits total
+static const uint8_t NODE_ID_DIGITS = 2;
+static const uint8_t PAYLOAD_LEN = 10;
+static const unsigned long TX_INTERVAL_MS = 10000UL;
  
 int counter = 10;
 const int hsen = D1;
@@ -15,7 +29,7 @@ const int hpin = D9;
 const int sled = LED_BUILTIN;
 
 int value = 11;
-int water_state=0; //0:low, 1:high, 2:middle
+int sensor_state=22; //00:low, 11:high, 22:middle
 int hstate=2;
 int lstate=2;
 int volt_state=1;
@@ -38,32 +52,39 @@ void setup()
   while (!Serial);
   Serial.println("LoRa Sender");
   LoRa.setPins(ss, rst, dio0);    //setup LoRa transceiver module
-  while (!LoRa.begin(433920000))     //433E6 - Asia, 866E6 - Europe, 915E6 - North America
-  {
-    Serial.println(".");
-    delay(500);
+  
+  if (!LoRa.begin(LORA_FREQ)) {
+    Serial.println("LoRa init failed. Check 3.3V power, SPI wiring, and NSS/RST/DIO0 pins.");
+    while (true) {
+      delay(1000);
+    }
   }
-  LoRa.setSyncWord(0xA2);
-  LoRa.setTxPower(20);
-  LoRa.setSpreadingFactor(12);
-  LoRa.setSignalBandwidth(20.8E3);
+
+  LoRa.setSpreadingFactor(LORA_SF);
+  LoRa.setSignalBandwidth(LORA_BW);
+  LoRa.setCodingRate4(LORA_CR);
+  LoRa.setTxPower(LORA_TX_PWR, PA_OUTPUT_PA_BOOST_PIN);
+  LoRa.setSyncWord(LORA_SYNC);
+  LoRa.enableCrc();
+
   Serial.println("LoRa Initializing OK!");
 }
 
 void send_data(int rn){
+  char packet[9];
+  int length = snprintf(packet, sizeof(packet), "%s%s%02d",
+                        networkid, deviceid, sensor_state);
+  if(length != 8){
+    Serial.println("Unable to format 8-character LoRa packet");
+    return;
+  }
+
   int i;
   for(i=0;i<=(rnum);i++){
     LoRa.beginPacket();   //Send LoRa packet to receiver
-    LoRa.print(networkid);
-    LoRa.print(deviceid);
-    LoRa.print(hstate);
-    LoRa.print(lstate);
+    LoRa.print(packet);
     LoRa.endPacket(); 
-    Serial.print(networkid);
-    Serial.print(deviceid);
-    Serial.print(hstate);
-    Serial.print(lstate);
-    Serial.print(".");
+    Serial.println(packet);
     delay(100);
   }
   Serial.println("");
@@ -73,9 +94,7 @@ void sensor_read(){
   if(digitalRead(hsen)==0 && digitalRead(lsen)==1){
     temp_count1=temp_count1+1;
     if(temp_count1>=3){
-        water_state=1; //high
-        hstate=1;
-        lstate=1;
+        sensor_state=11; //high
         temp_count1=0;
         temp_count2=0;
         temp_count3=0;
@@ -84,9 +103,7 @@ void sensor_read(){
   else if(digitalRead(hsen)==1 && digitalRead(lsen)==0){
     temp_count2=temp_count2+1;
     if(temp_count2>=3){
-        water_state=0; //low
-        hstate=0;
-        lstate=0;
+        sensor_state=00; //low
         temp_count2=0;
         temp_count1=0;
         temp_count3=0;
@@ -95,14 +112,19 @@ void sensor_read(){
   else if(digitalRead(hsen)==1 && digitalRead(lsen)==1){
     temp_count3=temp_count3+1;
     if(temp_count3>=3){
-        water_state=2; //middle
-        hstate=2;
-        lstate=2;
+        sensor_state=22; //middle
         temp_count1=0;
         temp_count2=0;
         temp_count3=0;
     }
   }
+}
+
+void status_led(){
+  digitalWrite(sled,LOW);
+  delay(50);
+  digitalWrite(sled,HIGH);
+  delay(50);
 }
 
 void loop() 
@@ -111,14 +133,8 @@ void loop()
   Serial.println(counter);
   rnum=random(4,10);
   sensor_read();
-
   send_data(rnum);
-  digitalWrite(sled,LOW);
-  delay(50);
-  digitalWrite(sled,HIGH);
-  delay(50);
   delay(5000);
-
   counter++;
   if(counter>=200){
     counter=10;
