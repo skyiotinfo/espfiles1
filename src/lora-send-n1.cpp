@@ -6,7 +6,8 @@
 #define rst 16
 #define dio0 2
 #define networkid "1022"
-#define deviceid "01"
+#define deviceid "02"
+static const uint8_t tx_data = 0;
 
 // Long-range 433 MHz radio parameters (must match across nodes)
 static const long LORA_FREQ = 433E6;
@@ -17,7 +18,7 @@ static const int  LORA_CR   = 8;      // Coding rate denominator 5..8 (4/8 error
 static const int  LORA_TX_PWR = 20;   // dBm (check local 433 MHz EIRP limits)
 static const uint8_t LORA_SYNC = 0x12;
 
-// 10-digit message format: [2-digit Node ID][8-digit counter] = 10 digits total
+// Packet format: network ID + device ID + 2-digit sensor state + CTL_PIN state + tx_data
 static const uint8_t NODE_ID_DIGITS = 2;
 static const uint8_t PAYLOAD_LEN = 10;
 static const unsigned long TX_INTERVAL_MS = 10000UL;
@@ -25,7 +26,7 @@ static const unsigned long TX_INTERVAL_MS = 10000UL;
 int counter = 10;
 const int hsen = D1;
 const int lsen = D2;
-const int hpin = D9;
+const int CTL_PIN = D9;
 const int sled = LED_BUILTIN;
 
 int value = 11;
@@ -45,9 +46,9 @@ void setup()
   pinMode(D0, WAKEUP_PULLUP);
   pinMode(hsen, INPUT_PULLUP); 
   pinMode(lsen, INPUT_PULLUP);
-  pinMode(hpin, OUTPUT);
+  pinMode(CTL_PIN, OUTPUT);
   pinMode(sled, OUTPUT);
-  digitalWrite(hpin,LOW);
+  digitalWrite(CTL_PIN,LOW);
   digitalWrite(sled,HIGH);
   while (!Serial);
   Serial.println("LoRa Sender");
@@ -71,11 +72,12 @@ void setup()
 }
 
 void send_data(int rn){
-  char packet[9];
-  int length = snprintf(packet, sizeof(packet), "%s%s%02d",
-                        networkid, deviceid, sensor_state);
-  if(length != 8){
-    Serial.println("Unable to format 8-character LoRa packet");
+  char packet[PAYLOAD_LEN + 1];
+  int length = snprintf(packet, sizeof(packet), "%s%s%02d%d%u",
+                        networkid, deviceid, sensor_state,
+                        digitalRead(CTL_PIN), tx_data);
+  if(length != PAYLOAD_LEN){
+    Serial.println("Unable to format 10-character LoRa packet");
     return;
   }
 
