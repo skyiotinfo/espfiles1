@@ -6,7 +6,7 @@
 #define ss 15
 #define rst 16
 #define dio0 2
-const int MOTOR_PIN = D1;
+const int MOTOR_PIN = D2;
 static const size_t PACKET_LENGTH = 10;
 static const uint8_t MAX_NODES = 8;
 static const uint8_t NODE_TIMEOUT_SECONDS = 10;
@@ -20,6 +20,7 @@ static const uint8_t LORA_SYNC = 0x12;
 struct NodeStatus {
   bool seen;
   uint8_t sensorState;
+  bool controlState;
   uint8_t timeoutSeconds;
   unsigned long lastSeenMillis;
 };
@@ -33,7 +34,7 @@ void updateMotor(){
   for(uint8_t i = 0; i < MAX_NODES; ++i){
     if(nodes[i].seen &&
        nodes[i].timeoutSeconds > 0 &&
-       nodes[i].sensorState == 0){
+       nodes[i].controlState){
       ++ACTIVE_DEVICE;
     }
   }
@@ -41,7 +42,7 @@ void updateMotor(){
 }
 
 void printNodeTable(){
-  Serial.println("Node  State  Timeout(s)");
+  Serial.println("Node  State  CTL_PIN  Timeout(s)");
   for(uint8_t i = 0; i < MAX_NODES; ++i){
     Serial.print("  ");
     if(i + 1 < 10){
@@ -54,6 +55,12 @@ void printNodeTable(){
       uint8_t ones = nodes[i].sensorState % 10;
       Serial.print(static_cast<char>('0' + tens));
       Serial.print(static_cast<char>('0' + ones));
+    }else{
+      Serial.print("--");
+    }
+    Serial.print("    ");
+    if(nodes[i].seen){
+      Serial.print(nodes[i].controlState ? "HIGH" : "LOW");
     }else{
       Serial.print("--");
     }
@@ -141,6 +148,7 @@ void receiveNodePacket(int packetSize){
   node.seen = true;
   node.sensorState = static_cast<uint8_t>((packet[6] - '0') * 10 +
                                            (packet[7] - '0'));
+  node.controlState = packet[8] == '1';
   node.timeoutSeconds = NODE_TIMEOUT_SECONDS;
   node.lastSeenMillis = millis();
   updateMotor();

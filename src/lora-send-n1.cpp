@@ -28,9 +28,13 @@ const int hsen = D1;
 const int lsen = D2;
 const int CTL_PIN = D9;
 const int sled = LED_BUILTIN;
+static const unsigned long CTL_PIN_TIMEOUT_MS = 10UL * 60UL * 1000UL;
 
 int value = 11;
 int sensor_state=22; //00:low, 11:high, 22:middle
+bool ctlPinActive = false;
+bool sensor00Seen = false;
+unsigned long ctlPinStartedAt = 0;
 int hstate=2;
 int lstate=2;
 int volt_state=1;
@@ -40,6 +44,45 @@ int temp_count3=0;
 int rnum = 3;
 int rnum1 = 1;
  
+void serviceCtlPin(){
+  unsigned long now = millis();
+
+  if(sensor_state == 11){
+    if(ctlPinActive){
+      Serial.println("CTL_PIN LOW: sensor_state is 11");
+    }
+    ctlPinActive = false;
+    sensor00Seen = false;
+  }else{
+    if(sensor_state == 0 && !sensor00Seen){
+      sensor00Seen = true;
+      if(!ctlPinActive){
+        ctlPinActive = true;
+        ctlPinStartedAt = now;
+        Serial.println("CTL_PIN HIGH: sensor_state is 00");
+      }
+    }else if(sensor_state != 0){
+      sensor00Seen = false;
+    }
+
+    if(ctlPinActive && now - ctlPinStartedAt >= CTL_PIN_TIMEOUT_MS){
+      ctlPinActive = false;
+      Serial.println("CTL_PIN LOW: 10-minute timeout expired");
+    }
+  }
+
+  digitalWrite(CTL_PIN, ctlPinActive ? HIGH : LOW);
+}
+
+void waitWithCtlPinService(unsigned long durationMs){
+  unsigned long startedAt = millis();
+  while(millis() - startedAt < durationMs){
+    serviceCtlPin();
+    delay(10);
+  }
+  serviceCtlPin();
+}
+
 void setup() 
 {
   Serial.begin(115200); 
@@ -72,20 +115,28 @@ void setup()
 }
 
 void send_data(int rn){
-  char packet[PAYLOAD_LEN + 1];
-  int length = snprintf(packet, sizeof(packet), "%s%s%02d%d%u",
-                        networkid, deviceid, sensor_state,
-                        digitalRead(CTL_PIN), tx_data);
-  if(length != PAYLOAD_LEN){
-    Serial.println("Unable to format 10-character LoRa packet");
-    return;
-  }
-
   int i;
-  for(i=0;i<=(rnum);i++){
-    LoRa.beginPacket();   //Send LoRa packet to receiver
+  for(i=0;i<=rn;i++){
+    serviceCtlPin();
+
+    char packet[PAYLOAD_LEN + 1];
+    int length = snprintf(packet, sizeof(packet), "%s%s%02d%d%u",
+                          networkid, deviceid, sensor_state,
+                          digitalRead(CTL_PIN), tx_data);
+    if(length != PAYLOAD_LEN){
+      Serial.println("Unable to format 10-character LoRa packet");
+      return;
+    }
+
+    if(!LoRa.beginPacket()){
+      Serial.println("LoRa transmitter is busy");
+      return;
+    }
     LoRa.print(packet);
-    LoRa.endPacket(); 
+    if(!LoRa.endPacket()){
+      Serial.println("LoRa packet transmission failed");
+      return;
+    }
     Serial.println(packet);
     delay(100);
   }
@@ -120,6 +171,7 @@ void sensor_read(){
         temp_count3=0;
     }
   }
+
 }
 
 void status_led(){
@@ -136,7 +188,7 @@ void loop()
   rnum=random(4,10);
   sensor_read();
   send_data(rnum);
-  delay(5000);
+  waitWithCtlPinService(5000UL);
   counter++;
   if(counter>=200){
     counter=10;
