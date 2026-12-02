@@ -57,7 +57,7 @@ void setup() {
   pinMode(ot_sensor, INPUT_PULLUP);
   pinMode(ut_sensor, INPUT_PULLUP);
   pinMode(auto_status, INPUT_PULLUP);
-  digitalWrite(buzzer, HIGH);
+  digitalWrite(buzzer, LOW);
   
   delay(1000);
   memval1=EEPROM.read(addr1);
@@ -104,7 +104,7 @@ void setup() {
         motor_duration=3;
   }
    
-  digitalWrite(buzzer,HIGH);
+  digitalWrite(buzzer,LOW);
   //Set motor time duration*5 
   motor_time=(motor_duration*60)*10;
   empty_start=0;

@@ -10,10 +10,10 @@
 #include <WiFiClientSecure.h>
 
 // ─────────────────────────── PIN MAP ────────────────────────
-#define MOTOR_PIN      D7
+#define MOTOR_PIN      D8
 #define CLK_PIN        D3
 #define DIO_PIN        D4
-#define OT_SENSOR_PIN  D8
+#define OT_SENSOR_PIN  D7
 #define BUTTON_PIN     D9   // active-LOW with INPUT_PULLUP
 
 
@@ -24,8 +24,8 @@
 #define EEPROM_ADDR_MOTOR_ON_SINCE   6   // 4 bytes  uint32_t (0 = not running)
 
 // ─────────────────────────── DEVICE IDENTITY ─────────────────
-#define DEVICE_ID              1001UL
-const char FIRMWARE_VERSION[] = "3.4.0";
+#define DEVICE_ID              1002UL
+const char FIRMWARE_VERSION[] = "3.4.1";
 
 // ─────────────────────────── TUNABLES ────────────────────────
 #define OT_TRIP_COUNT               5
@@ -36,14 +36,16 @@ const char FIRMWARE_VERSION[] = "3.4.0";
 #define HEARTBEAT_INTERVAL_MS       (30UL * 1000)            // device_report
 #define SCHEDULE_FETCH_INTERVAL_MS  (2UL * 60 * 1000)        // re-read device_seq/sch
 #define WIFI_RETRY_INTERVAL_MS      (30UL * 1000)
-#define MAX_SAFETY_RUNTIME_MIN      (30UL * 60 * 1000)   // hard cutoff regardless of schedule/app
+#define MAX_SAFETY_RUNTIME_MIN      30                   // MINUTES - hard cutoff regardless of schedule/app (was a ms value)
 #define MAX_SCHEDULES               8
 #define HTTP_CONNECT_TIMEOUT_MS     3000    // bounds the TCP/TLS connect phase of every call
 #define HTTP_RESPONSE_TIMEOUT_MS    5000    // bounds waiting for a response after connecting
 
 // ─────────────────────────── CREDENTIALS (hardcoded) ─────────
-const char WIFI_SSID[]      = "anupam";
-const char WIFI_PASS[]      = "12345678";
+// const char WIFI_SSID[]      = "4G-UFI-E929";
+// const char WIFI_PASS[]      = "1234567890";
+const char WIFI_SSID[]      = "Airel_8600577773";
+const char WIFI_PASS[]      = "air10162";
 const char USER_EMAIL[]     = "9630852741@gmail.com";
 const char USER_PASS[]      = "123456";
 const char SUPABASE_URL[]   = "https://pzwatyfdvltsvelppdew.supabase.co";
@@ -132,6 +134,33 @@ void     syncButtonMotorState();
 void     updateDisplay();
 void     updateMotorRuntimeCounter();
 void     printStatusLine();
+
+// Escapes '"' and '\\' (drops control chars) so a value can never break the hand-built JSON.
+static String jsonEscape(const String &in) {
+  String out;
+  out.reserve(in.length() + 4);
+  for (size_t i = 0; i < in.length(); i++) {
+    char c = in[i];
+    if (c == '"' || c == '\\') out += '\\';
+    if ((uint8_t)c < 0x20) continue;
+    out += c;
+  }
+  return out;
+}
+
+// Shows WHY a call failed: the server's error body for an HTTP error (400/401/404...),
+// or the transport error + heap for a connect failure (TLS needs a lot of RAM on ESP8266).
+static void logHttpFailure(const char *tag, int code, HTTPClient &https) {
+  if (code > 0) {
+    String b = https.getString();
+    if (b.length() > 200) b = b.substring(0, 200);
+    Serial.printf("[HTTP] %s %d body: %s\n", tag, code, b.c_str());
+  } else {
+    Serial.printf("[HTTP] %s transport error %d (%s) heap=%u maxblk=%u\n", tag, code,
+                  HTTPClient::errorToString(code).c_str(),
+                  (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxFreeBlockSize());
+  }
+}
 
 
 // ───────────────────────────────────────────────────────────────
@@ -304,6 +333,7 @@ bool getHttpdata(const char *url, String &out) {
     internetAvailable  = false;   // don't wait for the next scheduled check - drop it now
   }
   if (code == 200) out = https.getString();
+  else             logHttpFailure("GET", code, https);
   https.end();
   Serial.printf("[HTTP] GET %d %s\n", code, url);
   return (code == 200);
@@ -339,6 +369,7 @@ bool httpPostJson(const char *url, const char *body, const char *bearerToken, St
     internetAvailable  = false;   // don't wait for the next scheduled check - drop it now
   }
   if (out && code >= 200 && code < 300) *out = https.getString();
+  else if (code < 200 || code >= 300)   logHttpFailure("POST", code, https);
   https.end();
   Serial.printf("[HTTP] POST %d %s\n", code, url);
   return (code >= 200 && code < 300);
@@ -371,17 +402,28 @@ void net_login() {
   Serial.printf("[AUTH] Login HTTP %d\n", code);
   if (code < 0) internetAvailable = false;   // couldn't even reach the auth server
   if (code == 200) {
-    StaticJsonDocument<1024> doc;
-    if (!deserializeJson(doc, https.getString()) &&
-        doc["access_token"].is<const char *>()) {
+    // FIX: the reply is ~2 KB (token ~900 B + refresh token + user object); the old
+    // 1024-byte StaticJsonDocument failed with NoMemory, so login_status never became
+    // true and the heartbeat/poll never ran. Keep only the two fields we need.
+    String resp = https.getString();
+    DynamicJsonDocument filter(128);
+    filter["access_token"] = true;
+    filter["expires_in"]   = true;
+    DynamicJsonDocument doc(1536);
+    DeserializationError err = deserializeJson(doc, resp, DeserializationOption::Filter(filter));
+    if (!err && doc["access_token"].is<const char *>()) {
       USER_TOKEN     = doc["access_token"].as<String>();
       unsigned long expiresIn = doc["expires_in"] | 3600UL;
       tokenExpiresAt = millis() + ((expiresIn - TOKEN_REFRESH_BEFORE_S) * 1000UL);
       login_status   = true;
       Serial.printf("[AUTH] OK - token expires in %lu s\n", expiresIn);
+    } else {
+      login_status = false;
+      Serial.printf("[AUTH] JSON parse failed: %s (reply %u bytes)\n", err.c_str(), (unsigned)resp.length());
     }
   } else {
     login_status = false;
+    logHttpFailure("AUTH", code, https);
     Serial.println(F("[AUTH] Login failed"));
   }
   https.end();
@@ -446,7 +488,7 @@ bool net_checkInternet() {
 // ───────────────────────────────────────────────────────────────
 void checkTokenRefresh() {
   if (!login_status) return;
-  if (millis() >= tokenExpiresAt) {
+  if ((int32_t)(millis() - tokenExpiresAt) >= 0) {   // roll-over safe
     Serial.println(F("[AUTH] Token expiring - re-logging in"));
     login_status = false;
     net_login();
@@ -648,7 +690,8 @@ void net_deviceReport() {
                 ",\"p_device_state\":" + String(deviceState) +
                 ",\"p_online\":10" +
                 ",\"p_firmware_version\":\"" + String(FIRMWARE_VERSION) + "\"" +
-                ",\"p_mac_address\":\"" + mac + "\"";
+                ",\"p_mac_address\":\"" + mac + "\"" +
+                ",\"p_wifi_ssid\":\"" + jsonEscape(WiFi.SSID()) + "\"";   // same as ESP32 build
   if (pendingLastError.length() > 0) {
     body += ",\"p_last_error\":\"" + pendingLastError + "\"";
   } else {
@@ -1093,6 +1136,7 @@ void setup() {
 
   configTime(0, 0, "pool.ntp.org", "time.nist.gov");
 
+  WiFi.persistent(false);   // no flash write on every WiFi.begin()
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   Serial.print(F("[WIFI] Connecting"));

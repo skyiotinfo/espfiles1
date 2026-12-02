@@ -146,7 +146,7 @@ void loop() {
     Serial.println(deviceid);
     Serial.println(devicestatus);
 
-    if (deviceid.equals("200002") && devicestatus.equals("00")) {
+    if (deviceid.equals("202601") && devicestatus.equals("00")) {
       display.clear();
       display.setSegments(seg_full);
       delay(500);
@@ -163,7 +163,7 @@ void loop() {
       tcount1 = 0;
     }
 
-    if (deviceid.equals("200002") && devicestatus.equals("11")) {
+    if (deviceid.equals("202601") && devicestatus.equals("11")) {
       tcount2++;
       display.clear();
       display.setSegments(seg_empty);
@@ -177,7 +177,7 @@ void loop() {
       tcount2 = 0;
     }
 
-    if (deviceid.equals("200002") && devicestatus.equals("22")) {
+    if (deviceid.equals("202601") && devicestatus.equals("22")) {
       tcount3++;
       if (tcount3 >= 2) {
         Serial.println("Tank No Data.........");
@@ -233,8 +233,8 @@ void loop() {
     } else {
       temp_count1 = 0;
     }
-    delay(500);
+    delay(200);
   }
-  delay(500);
+  delay(200);
   count++;
 }
