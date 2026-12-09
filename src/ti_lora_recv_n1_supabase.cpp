@@ -4,19 +4,14 @@
 #include <ESP8266HTTPClient.h>
 #include <ArduinoJson.h>
 
-
-//  const char* WIFI_SSID = "VIBHASHREE HONDA2.4";
-//  const char* WIFI_PASS = "VIBHA@123";
-
- const char* WIFI_SSID = "Airel_8600577773";
- const char* WIFI_PASS = "air10162";
-
+const char* WIFI_SSID = "TI Solar 4";
+const char* WIFI_PASS = "maner5003";
 
 const char* SUPABASE_HOST     = "nntytldbmnjraytdmasp.supabase.co";
 const char* SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5udHl0bGRibW5qcmF5dGRtYXNwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjEyODc0MTIsImV4cCI6MjA3Njg2MzQxMn0.lcleFnldZ-6E2Qr0UWQqBcMGBHX3j2l_ldApX0gmnfc";
-const char* SUPABASE_TABLE_PATH = "/rest/v1/wt_device_status";   // CHANGED: PATCH this table
+const char* SUPABASE_TABLE_PATH = "/rest/v1/wt_device_status";
 
-const uint8_t LED         = D7;
+const uint8_t LED = D7;
 
 #define LINK_BAUD   115200
 #define DEBUG_BAUD  115200
@@ -27,10 +22,10 @@ unsigned long lastWifiAttemptMs = 0;
 
 const unsigned long RESTART_INTERVAL_MS = 1UL * 60UL * 60UL * 1000UL;
 
-bool safeToRestart();   // defined below, after the data arrays
+bool safeToRestart();
 
 void checkScheduledRestart() {
-  if (millis() >= RESTART_INTERVAL_MS && safeToRestart()) {   // CHANGED: only when motor is not running
+  if (millis() >= RESTART_INTERVAL_MS && safeToRestart()) {
     Serial1.println(F("Scheduled restart: motor not running"));
     delay(200);
     ESP.restart();
@@ -72,9 +67,7 @@ void wifiReconnectIfNeeded() {
   WiFi.begin(WIFI_SSID, WIFI_PASS);
 }
 
-
-// CHANGED: PATCH (update) one existing row
-bool patchRow(int rowId, const String &body) {
+bool patchRow(uint8_t rowId, const String &body) {
   if (WiFi.status() != WL_CONNECTED) return false;
 
   BearSSL::WiFiClientSecure client;
@@ -93,12 +86,11 @@ bool patchRow(int rowId, const String &body) {
   http.addHeader("Content-Type", "application/json");
   http.addHeader("apikey", SUPABASE_ANON_KEY);
   http.addHeader("Authorization", String("Bearer ") + SUPABASE_ANON_KEY);
-  http.addHeader("Prefer", "return=representation");   // returns the row that was updated
+  http.addHeader("Prefer", "return=representation");
 
   int code = http.PATCH(body);
   String reply = (code > 0) ? http.getString() : String("");
 
-  // OK only if a row was really updated (an empty [] means no row matched)
   bool ok = (code >= 200 && code < 300) && reply.indexOf("row_id") >= 0;
   if (ok) {
     Serial1.printf("PATCH row %d OK (HTTP %d)\n", rowId, code);
@@ -111,7 +103,7 @@ bool patchRow(int rowId, const String &body) {
 }
 
 void setup() {
-  Serial.setRxBufferSize(4096); // CHANGED: motor debug text shares this link
+  Serial.setRxBufferSize(4096);
   Serial.begin(LINK_BAUD);
   Serial1.begin(DEBUG_BAUD);
   pinMode(LED, OUTPUT);
@@ -121,18 +113,17 @@ void setup() {
   Serial1.println(F("Relay Board ready - waiting for data from monitor board...\n"));
 }
 
-// CHANGED: row 1 = motor, rows 2..9 = tank 1..8
-const int ROWS = 9;
-String latestData[ROWS];          // newest data from motor board
-String savedData[ROWS];           // last data saved in Supabase
-unsigned long failedAt[ROWS];     // 0 = no recent failure
+const uint8_t ROWS = 9;
+String latestData[ROWS];
+String savedData[ROWS];
+unsigned long failedAt[ROWS];
 const unsigned long RETRY_MS = 5000UL;
-const unsigned long HEARTBEAT_MS = 60000UL;   // refresh motor row last_seen
+const unsigned long HEARTBEAT_MS = 60000UL;
 unsigned long lastMotorLineMs = 0;
 unsigned long lastMotorPatchMs = 0;
 
 void storeLine(const String &line) {
-  int jsonStart = line.indexOf('{');            // skip non-JSON text
+  int jsonStart = line.indexOf('{');
   if (jsonStart < 0) return;
   String json = line.substring(jsonStart);
 
@@ -155,7 +146,7 @@ void storeLine(const String &line) {
     const char* level  = doc["level"]  | "";
     if (strlen(online) != 8 || strlen(ctl) != 8 || strlen(level) != 16) return;
 
-    for (int i = 0; i < 8; i++) {
+    for (uint8_t i = 0; i < 8; i++) {
       char code[3] = { level[2 * i], level[2 * i + 1], '\0' };
       latestData[i + 1] = String("{\"online\":") + (online[i] == '1' ? "true" : "false")
                         + ",\"level_code\":\"" + code
@@ -164,17 +155,15 @@ void storeLine(const String &line) {
   }
 }
 
-// PATCH only ONE changed row each time, motor first
 void patchNextChange() {
   if (WiFi.status() != WL_CONNECTED) return;
 
-  // heartbeat: only while the motor board is still sending
   if (savedData[0].length() > 0 && millis() - lastMotorPatchMs >= HEARTBEAT_MS &&
       millis() - lastMotorLineMs < 30000UL) {
     savedData[0] = "";
   }
 
-  for (int i = 0; i < ROWS; i++) {
+  for (uint8_t i = 0; i < ROWS; i++) {
     if (latestData[i].length() == 0 || latestData[i] == savedData[i]) continue;
     if (failedAt[i] != 0 && millis() - failedAt[i] < RETRY_MS) continue;
 
@@ -186,16 +175,15 @@ void patchNextChange() {
     } else {
       failedAt[i] = millis();
     }
-    return;                       // go back and read serial data
+    return;
   }
 }
 
-// ADDED: no restart while the motor runs, or while changes are still waiting to be saved
 bool safeToRestart() {
   bool motorFresh = millis() - lastMotorLineMs < 30000UL;
   if (motorFresh && latestData[0].indexOf("\"motor_on\":true") >= 0) return false;
   if (WiFi.status() == WL_CONNECTED) {
-    for (int i = 0; i < ROWS; i++) {
+    for (uint8_t i = 0; i < ROWS; i++) {
       if (latestData[i].length() > 0 && latestData[i] != savedData[i]) return false;
     }
   }
@@ -222,5 +210,5 @@ void loop() {
     }
   }
 
-  patchNextChange();   
+  patchNextChange();
 }

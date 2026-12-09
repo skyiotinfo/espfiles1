@@ -6,45 +6,42 @@
 #define rst 16
 #define dio0 2
 #define networkid "1022"
-#define deviceid "02"
+#define deviceid "03"
 static const uint8_t tx_data = 0;
 
-// Long-range 433 MHz radio parameters (must match across nodes)
 static const long LORA_FREQ = 433E6;
-//static const long LORA_FREQ = 433920000;
-static const int  LORA_SF   = 11;     // Spreading factor 7..12 (higher = longer range, slower airtime)
-static const long LORA_BW   = 125E3;  // 125 kHz bandwidth improves receiver sensitivity
-static const int  LORA_CR   = 8;      // Coding rate denominator 5..8 (4/8 error correction)
-static const int  LORA_TX_PWR = 20;   // dBm (check local 433 MHz EIRP limits)
+static const uint8_t  LORA_SF   = 11;
+static const long LORA_BW   = 125E3;
+static const uint8_t  LORA_CR   = 8;
+static const uint8_t  LORA_TX_PWR = 20;
 static const uint8_t LORA_SYNC = 0x12;
 
-// Packet format: network ID + device ID + 2-digit sensor state + CTL_PIN state + tx_data
 static const uint8_t NODE_ID_DIGITS = 2;
 static const uint8_t PAYLOAD_LEN = 10;
 static const unsigned long TX_INTERVAL_MS = 10000UL;
- 
-int counter = 10;
-const int hsen = D1;
-const int lsen = D2;
-const int CTL_PIN = D9;
-const int sled = LED_BUILTIN;
-static const unsigned long RESTART_INTERVAL_MS = 6UL * 60UL * 60UL * 1000UL;   // ADDED: restart after 6 hours, when safe
+
+uint8_t counter = 10;
+const uint8_t hsen = D1;
+const uint8_t lsen = D2;
+const uint8_t CTL_PIN = D3;
+const uint8_t sled = LED_BUILTIN;
+static const unsigned long RESTART_INTERVAL_MS = 6UL * 60UL * 60UL * 1000UL;
 static const unsigned long CTL_PIN_TIMEOUT_MS = 10UL * 60UL * 1000UL;
 
-int value = 11;
-int sensor_state=22; //00:low, 11:high, 22:middle
+uint8_t value = 11;
+uint8_t sensor_state=22;
 bool ctlPinActive = false;
 bool sensor00Seen = false;
 unsigned long ctlPinStartedAt = 0;
-int hstate=2;
-int lstate=2;
-int volt_state=1;
-int temp_count1=0;
-int temp_count2=0;
-int temp_count3=0;
-int rnum = 3;
-int rnum1 = 1;
- 
+uint8_t hstate=2;
+uint8_t lstate=2;
+uint8_t volt_state=1;
+uint8_t temp_count1=0;
+uint8_t temp_count2=0;
+uint8_t temp_count3=0;
+uint8_t rnum = 3;
+uint8_t rnum1 = 1;
+
 void serviceCtlPin(){
   unsigned long now = millis();
 
@@ -84,8 +81,6 @@ void waitWithCtlPinService(unsigned long durationMs){
   serviceCtlPin();
 }
 
-// ADDED: restart only when the control pin is off and the tank is not low
-// (restarting while LOW would switch the control pin on again and defeat the 10-minute limit)
 void checkScheduledRestart(){
   if(millis() < RESTART_INTERVAL_MS) return;
   if(ctlPinActive || sensor_state == 0) return;
@@ -94,11 +89,11 @@ void checkScheduledRestart(){
   ESP.restart();
 }
 
-void setup() 
+void setup()
 {
-  Serial.begin(115200); 
+  Serial.begin(115200);
   pinMode(D0, WAKEUP_PULLUP);
-  pinMode(hsen, INPUT_PULLUP); 
+  pinMode(hsen, INPUT_PULLUP);
   pinMode(lsen, INPUT_PULLUP);
   pinMode(CTL_PIN, OUTPUT);
   pinMode(sled, OUTPUT);
@@ -106,8 +101,8 @@ void setup()
   digitalWrite(sled,HIGH);
   while (!Serial);
   Serial.println("LoRa Sender");
-  LoRa.setPins(ss, rst, dio0);    //setup LoRa transceiver module
-  
+  LoRa.setPins(ss, rst, dio0);
+
   if (!LoRa.begin(LORA_FREQ)) {
     Serial.println("LoRa init failed. Check 3.3V power, SPI wiring, and NSS/RST/DIO0 pins.");
     while (true) {
@@ -125,8 +120,8 @@ void setup()
   Serial.println("LoRa Initializing OK!");
 }
 
-void send_data(int rn){
-  int i;
+void send_data(uint8_t rn){
+  uint8_t i;
   for(i=0;i<=rn;i++){
     serviceCtlPin();
 
@@ -156,36 +151,36 @@ void send_data(int rn){
 
 void sensor_read(){
   if(digitalRead(hsen)==0 && digitalRead(lsen)==1){
-    temp_count2=0; temp_count3=0;   // FIX: 3 readings must be in a row
+    temp_count2=0; temp_count3=0;
     temp_count1=temp_count1+1;
     if(temp_count1>=3){
-        sensor_state=11; //high
+        sensor_state=11;
         temp_count1=0;
         temp_count2=0;
         temp_count3=0;
     }
   }
   else if(digitalRead(hsen)==1 && digitalRead(lsen)==0){
-    temp_count1=0; temp_count3=0;   // FIX
+    temp_count1=0; temp_count3=0;
     temp_count2=temp_count2+1;
     if(temp_count2>=3){
-        sensor_state=00; //low
+        sensor_state=00;
         temp_count2=0;
         temp_count1=0;
         temp_count3=0;
     }
   }
   else if(digitalRead(hsen)==1 && digitalRead(lsen)==1){
-    temp_count1=0; temp_count2=0;   // FIX
+    temp_count1=0; temp_count2=0;
     temp_count3=temp_count3+1;
     if(temp_count3>=3){
-        sensor_state=22; //middle
+        sensor_state=22;
         temp_count1=0;
         temp_count2=0;
         temp_count3=0;
     }
   }
-  else{ temp_count1=0; temp_count2=0; temp_count3=0; }   // FIX: both sensors 0
+  else{ temp_count1=0; temp_count2=0; temp_count3=0; }
 
 }
 
@@ -196,7 +191,7 @@ void status_led(){
   delay(50);
 }
 
-void loop() 
+void loop()
 {
   Serial.print("Sending packet: ");
   Serial.println(counter);
@@ -204,7 +199,7 @@ void loop()
   sensor_read();
   send_data(rnum);
   waitWithCtlPinService(5000UL);
-  checkScheduledRestart();   // ADDED
+  checkScheduledRestart();
   counter++;
   if(counter>=200){
     counter=10;

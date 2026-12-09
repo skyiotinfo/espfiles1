@@ -2,22 +2,23 @@
 #include <LoRa.h>
 #include <SPI.h>
 #include <string.h>
-#include <Wire.h>                 // ADDED: LCD
-#include <LiquidCrystal_I2C.h>    // ADDED: LCD
+#include <Wire.h>
+#include <LiquidCrystal_I2C.h>
 
 #define ss 15
 #define rst 16
-#define dio0 -1                   // CHANGED: GPIO2 is now LCD SDA
-const int MOTOR_PIN = D2;
+#define dio0 -1
+const uint8_t MOTOR_PIN = D2;
 static const size_t PACKET_LENGTH = 10;
 static const uint8_t MAX_NODES = 8;
-static const unsigned long RESTART_INTERVAL_MS = 6UL * 60UL * 60UL * 1000UL;   // ADDED: restart after 6 hours, when motor is off
-static const uint8_t NODE_TIMEOUT_SECONDS = 20;   // CHANGED: for repeater (was 10)
+static const unsigned long MOTOR_COOLDOWN_MS = 2UL * 60UL * 1000UL;
+static const bool HOLD_MOTOR_OFF_IN_COOLDOWN = false;
+static const uint8_t NODE_TIMEOUT_SECONDS = 30;
 
 static const long LORA_FREQ = 433E6;
-static const int LORA_SF = 11;
+static const uint8_t LORA_SF = 11;
 static const long LORA_BW = 125E3;
-static const int LORA_CR = 8;
+static const uint8_t LORA_CR = 8;
 static const uint8_t LORA_SYNC = 0x12;
 
 struct NodeStatus {
@@ -31,8 +32,10 @@ struct NodeStatus {
 NodeStatus nodes[MAX_NODES] = {};
 uint8_t ACTIVE_DEVICE = 0;
 unsigned long lastDisplayTick = 0;
+bool motorRunning = false;
+bool cooldownActive = false;
+unsigned long cooldownStartedAt = 0;
 
-// ADDED: LCD and serial link
 LiquidCrystal_I2C lcd(0x27, 16, 2);
 static const unsigned long SEND_INTERVAL_MS = 10000UL;
 char lastLcdLine[17] = "";
@@ -43,27 +46,26 @@ void updateDisplay(){
   char v[MAX_NODES];
   for(uint8_t i = 0; i < MAX_NODES; ++i){
     bool online = nodes[i].seen && nodes[i].timeoutSeconds > 0;
-    v[i] = !online ? '-' : (nodes[i].sensorState == 22 ? '2' : (nodes[i].controlState ? '1' : '0'));   // CHANGED: middle level shows 2
+    v[i] = !online ? '-' : (nodes[i].sensorState == 22 ? '2' : (nodes[i].controlState ? '1' : '0'));
   }
   char line[17];
   snprintf(line, sizeof(line), "%c %c %c %c%c %c%c %c %c",
            v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7],
            digitalRead(MOTOR_PIN) ? 'R' : 'S');
-  if(strcmp(line, lastLcdLine) != 0){     // write only on change (no flicker)
+  if(strcmp(line, lastLcdLine) != 0){
     strcpy(lastLcdLine, line);
     lcd.setCursor(0, 1);
     lcd.print(line);
   }
 }
 
-// Sends two JSON lines on every state change, and again every 10 seconds
 void sendSerialData(){
   String online = "", ctl = "", level = "";
   for(uint8_t i = 0; i < MAX_NODES; ++i){
     bool on = nodes[i].seen && nodes[i].timeoutSeconds > 0;
     online += on ? '1' : '0';
     ctl += (on && nodes[i].controlState) ? '1' : '0';
-    if(!nodes[i].seen)                  level += "--";   // never heard
+    if(!nodes[i].seen)                  level += "--";
     else if(nodes[i].sensorState == 0)  level += "00";
     else                                level += String(nodes[i].sensorState);
   }
@@ -89,7 +91,22 @@ void updateMotor(){
       ++ACTIVE_DEVICE;
     }
   }
-  digitalWrite(MOTOR_PIN, ACTIVE_DEVICE > 0 ? HIGH : LOW);
+
+  bool want = ACTIVE_DEVICE > 0;
+  if(HOLD_MOTOR_OFF_IN_COOLDOWN && cooldownActive){
+    want = false;
+  }
+  digitalWrite(MOTOR_PIN, want ? HIGH : LOW);
+
+  if(want && !motorRunning){
+    motorRunning = true;
+    cooldownActive = false;
+  }else if(!want && motorRunning){
+    motorRunning = false;
+    cooldownActive = true;
+    cooldownStartedAt = millis();
+    Serial.println("Motor stopped: cooldown started");
+  }
 }
 
 void printNodeTable(){
@@ -121,7 +138,7 @@ void printNodeTable(){
   Serial.print("ACTIVE_DEVICE: ");
   Serial.println(ACTIVE_DEVICE);
   Serial.print("MOTOR_PIN: ");
-  Serial.println(ACTIVE_DEVICE > 0 ? "HIGH" : "LOW");
+  Serial.println(digitalRead(MOTOR_PIN) == HIGH ? "HIGH" : "LOW");
 }
 
 void serviceTimeouts(){
@@ -151,13 +168,13 @@ void serviceTimeouts(){
   }
 }
 
-void receiveNodePacket(int packetSize){
+void receiveNodePacket(uint8_t packetSize){
   char packet[PACKET_LENGTH + 1] = {};
   size_t length = 0;
   bool tooLong = false;
 
   while(LoRa.available()){
-    int value = LoRa.read();
+    uint8_t value = static_cast<uint8_t>(LoRa.read());
     if(length < PACKET_LENGTH){
       packet[length++] = static_cast<char>(value);
     }else{
@@ -214,11 +231,11 @@ void receiveNodePacket(int packetSize){
   printNodeTable();
 }
 
-// ADDED: restart only while the motor is NOT running
-void checkScheduledRestart(){
-  if(millis() < RESTART_INTERVAL_MS) return;
-  if(digitalRead(MOTOR_PIN) == HIGH || ACTIVE_DEVICE > 0) return;   // motor running: wait
-  Serial.println("Scheduled restart: motor is off");
+void checkCooldownRestart(){
+  if(!cooldownActive) return;
+  if(millis() - cooldownStartedAt < MOTOR_COOLDOWN_MS) return;
+  if(digitalRead(MOTOR_PIN) == HIGH) return;
+  Serial.println("Cooldown finished: restarting motor board");
   delay(200);
   ESP.restart();
 }
@@ -231,7 +248,7 @@ void setup(){
   digitalWrite(MOTOR_PIN, LOW);
   lastDisplayTick = millis();
 
-  Wire.begin(2, 0);            // ADDED: SDA = GPIO2 (D4), SCL = GPIO0 (D3)
+  Wire.begin(2, 0);
   lcd.init();
   lcd.backlight();
   lcd.setCursor(0, 0);
@@ -252,19 +269,19 @@ void setup(){
 
   Serial.println("LoRa receiver ready");
 
-  lcd.clear();                 // ADDED
+  lcd.clear();
   lcd.setCursor(0, 0);
   lcd.print("C O M Bb Hh V MT");
 }
 
 void loop(){
   serviceTimeouts();
-  checkScheduledRestart();   // ADDED
-  updateDisplay();      // ADDED
-  sendSerialData();     // ADDED
+  checkCooldownRestart();
+  updateDisplay();
+  sendSerialData();
 
-  int packetSize = LoRa.parsePacket();
-  if(packetSize <= 0){
+  uint8_t packetSize = LoRa.parsePacket();
+  if(packetSize == 0){
     return;
   }
 
